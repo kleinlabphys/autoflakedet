@@ -4,11 +4,17 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 from tkinter import filedialog
+import tkinter as tk
 
 from typing import List, Tuple
 from pathlib import Path
 import secrets
 import json
+
+try:
+    from nikon_automation.utility_fns import plot_detected_flakes
+except ImportError:
+    from utility_fns import plot_detected_flakes
 
 SEG_MODEL = "M2F"
 CLS_MODEL = "AMM"
@@ -24,6 +30,12 @@ PP_ANNOTATIONS_FILE = "annotations.json"
 
 from maskterial import MaskTerial, load_models
 from maskterial.structures import Flake
+
+import logging
+logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO, format='%(name)s - %(levelname)s - %(message)s')
+
+PARENT_DIR = Path(__file__).resolve().parent
 
 def save_contours_only(
     image: np.ndarray,
@@ -264,6 +276,29 @@ def load_detection_data(
             B.append(b_tuple)
 
     return A, B
+
+def show_detections(plot_title=None):
+    start_folder = os.path.join(PARENT_DIR, "flakeDetections")
+    logger.info("Load a previous run or the current run of saved detections.")
+    root = tk.Tk()
+    root.withdraw()
+    root.update()
+    root.attributes('-topmost', True)
+
+    file_path = filedialog.askopenfilename(
+        initialdir=start_folder,
+        title="Select a flake detection data text file for displaying a grid view",
+        filetypes=[("Text files", "*.txt")]
+    )
+
+    if file_path in ("", None):
+        logger.info("No detection data selected. Skipping display.")
+        return
+
+    flake_points, chip_dims = load_detection_data(file_path)
+
+    for cIdx, (fp, (cw, ch)) in enumerate(zip(flake_points, chip_dims)):
+        plot_detected_flakes(fp, cw, ch, chipIdx=cIdx, plot_title=plot_title)
 
 # example usage for testing on samples
 if __name__ == "__main__":
