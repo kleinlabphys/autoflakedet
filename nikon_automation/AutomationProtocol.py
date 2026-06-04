@@ -22,6 +22,9 @@ seg_dir = None # r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training
 class_dir = r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training\trained_models\classifiers\thin_hBN_55_images_classifier"
 pp_dir = r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training\trained_models\postprocessing\classifier_only_with_55_images_400ms"
 
+# class_dir = r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training\trained_models\classifiers\100x_classifier_51_images_400ms"
+# pp_dir = r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training\trained_models\postprocessing\classifier_only_100x_51_images_400ms"
+
 PARENT_DIR = Path(__file__).resolve().parent
 SWITCH_TO_OBJECTIVE = os.path.join(PARENT_DIR, "VBS_scripts/SwitchToObjective.vbs")
 
@@ -34,6 +37,7 @@ class AutomationProtocol:
 
         self.chipsPoints = []
         self.chipsPlaneCoeffs = []
+        # size threshold of 1000 for 20x, 5000 for 100x, etc.
         self.flakeDetector = FlakeDetector(seg_dir, class_dir, pp_dir, size_threshold=1000)
         self.chipsDetectedSpots = []
         self.chipsDimensions = []
@@ -112,8 +116,11 @@ class AutomationProtocol:
         (A, B, C) = planeCoeffs
         (p1, p2, p3) = points
 
-        x_fov_step = 850
-        y_fov_step = 700
+        x_fov_step = 850 # for 20x
+        y_fov_step = 700 # for 20x
+
+        # x_fov_step = 120 # for 100x
+        # y_fov_step = 85 # for 100x
 
         x_left = p1[0]
         # conservative bounding with min, and max to pick the smallest region (may result in minor desired cropping)
