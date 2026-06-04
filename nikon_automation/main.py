@@ -23,6 +23,7 @@ def main():
     # Run automation
     automator.set_microscope_objective("20x")
     automator.calibrate_planes()
+    automator.countdown()
     automator.run_scans()
     automator.show_detections()
 

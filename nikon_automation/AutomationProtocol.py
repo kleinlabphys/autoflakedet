@@ -7,12 +7,8 @@ import os
 from datetime import datetime
 
 from PlatformOperator import PlatformOperator
-from FlakeDetector import FlakeDetector, save_detection_data, load_detection_data
+from FlakeDetector import FlakeDetector, save_detection_data, show_detections
 from ObjectiveControl import run_vbs_script
-from utility_fns import plot_detected_flakes
-
-import tkinter as tk
-from tkinter import filedialog
 import time
 # import pyautogui
 
@@ -22,8 +18,12 @@ logging.basicConfig(level=logging.INFO, format='%(name)s - %(levelname)s - %(mes
 
 MONITOR_ROI = {"top": 150, "left": 184, "width": 2644, "height": 1880} # Image Dimensions when displayed in full screen at 92%
 
-seg_dir = r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training\trained_models\segmentation\thinhbn_150ms_segmenter"
-class_dir = r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training\trained_models\classifiers\thin_hBN_150ms_classifier"
+seg_dir = None # r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training\trained_models\segmentation\baseline_thinHbn_segmenter"
+class_dir = r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training\trained_models\classifiers\thin_hBN_55_images_classifier"
+pp_dir = r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training\trained_models\postprocessing\classifier_only_with_55_images_400ms"
+
+# class_dir = r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training\trained_models\classifiers\100x_classifier_51_images_400ms"
+# pp_dir = r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training\trained_models\postprocessing\classifier_only_100x_51_images_400ms"
 
 PARENT_DIR = Path(__file__).resolve().parent
 SWITCH_TO_OBJECTIVE = os.path.join(PARENT_DIR, "VBS_scripts/SwitchToObjective.vbs")
@@ -37,12 +37,19 @@ class AutomationProtocol:
 
         self.chipsPoints = []
         self.chipsPlaneCoeffs = []
-        self.flakeDetector = FlakeDetector(seg_dir, class_dir, size_threshold=1000)
+        # size threshold of 1000 for 20x, 5000 for 100x, etc.
+        self.flakeDetector = FlakeDetector(seg_dir, class_dir, pp_dir, size_threshold=1000)
         self.chipsDetectedSpots = []
         self.chipsDimensions = []
 
+    def countdown(self, countdown_from=5):
+        logger.info("Switch to the NIS screen with the microscope image view displayed at 92%.")
+        for i in range(countdown_from):
+            print(f"\rCountdown to flake detection in{countdown_from-i:2d}", end="", flush=True)
+            time.sleep(1)
+
     def set_microscope_objective(self, magnification_string):
-        run_vbs_script(SWITCH_TO_OBJECTIVE, "20x")
+        run_vbs_script(SWITCH_TO_OBJECTIVE, magnification_string)
 
     # --- 3-POINT PLANE FIT LOGIC ---
     def calibrate_planes(self):
@@ -100,37 +107,20 @@ class AutomationProtocol:
         detectionPointsSaveFile = os.path.join(PARENT_DIR, "flakeDetections", f"detections_at_{timestamp}_on_{numChips}_chips.txt")
         save_detection_data(detectionPointsSaveFile, self.chipsDetectedSpots, self.chipsDimensions)
         logger.info(f"Saved flake detection locations to {detectionPointsSaveFile}")
-    
+
     def show_detections(self):
-        start_folder = os.path.join(PARENT_DIR, "flakeDetections")
-        logger.info("Load a previous run or the current run of saved detections.")
-        root = tk.Tk()
-        root.withdraw()
-        root.update()
-        root.attributes('-topmost', True)
-
-        file_path = filedialog.askopenfilename(
-            initialdir=start_folder,
-            title="Select a flake detection data text file for displaying a grid view",
-            filetypes=[("Text files", "*.txt")]
-        )
-
-        if file_path in ("", None):
-            logger.info("No detection data selected. Skipping display.")
-            return
-
-        flake_points, chip_dims = load_detection_data(file_path)
-
-        for cIdx, (fp, (cw, ch)) in enumerate(zip(flake_points, chip_dims)):
-            plot_detected_flakes(fp, cw, ch, chipIdx=cIdx)
+        show_detections()
 
     # --- Grid Search Loop ---
     def run_scan(self, planeCoeffs, points, chipIdx):
         (A, B, C) = planeCoeffs
         (p1, p2, p3) = points
 
-        x_fov_step = 850
-        y_fov_step = 700
+        x_fov_step = 850 # for 20x
+        y_fov_step = 700 # for 20x
+
+        # x_fov_step = 120 # for 100x
+        # y_fov_step = 85 # for 100x
 
         x_left = p1[0]
         # conservative bounding with min, and max to pick the smallest region (may result in minor desired cropping)
@@ -154,7 +144,8 @@ class AutomationProtocol:
                     # 2. MOVE
                     self.platformOperator.synch_go_to_xyz(target_point)
                     # 3. EXPOSURE FOCUS
-                    time.sleep(0.4)
+                    exposure_time=0.4 # 400ms
+                    time.sleep(2*exposure_time)
                     # 4. GRAB
                     screenshot = sct.grab(MONITOR_ROI)
 
@@ -174,7 +165,7 @@ class AutomationProtocol:
                     if is_flake:
                         img = Image.frombytes("RGB", screenshot.size, screenshot.bgra, "raw", "BGRX")
                         img.show()
-                        localSpot = ((x_cur - x_right), (y_cur - y_bottom))
+                        localSpot = ((x_left - x_cur), (y_cur - y_bottom))
                         detectedSpots.append(localSpot)
                         x_proportion = localSpot[0] / chipWidth
                         y_proportion = localSpot[1] / chipHeight

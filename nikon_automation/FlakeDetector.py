@@ -4,11 +4,17 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 from tkinter import filedialog
+import tkinter as tk
 
 from typing import List, Tuple
 from pathlib import Path
 import secrets
 import json
+
+try:
+    from nikon_automation.utility_fns import plot_detected_flakes
+except ImportError:
+    from utility_fns import plot_detected_flakes
 
 SEG_MODEL = "M2F"
 CLS_MODEL = "AMM"
@@ -24,6 +30,12 @@ PP_ANNOTATIONS_FILE = "annotations.json"
 
 from maskterial import MaskTerial, load_models
 from maskterial.structures import Flake
+
+import logging
+logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO, format='%(name)s - %(levelname)s - %(message)s')
+
+PARENT_DIR = Path(__file__).resolve().parent
 
 def save_contours_only(
     image: np.ndarray,
@@ -53,7 +65,16 @@ def save_contours_only(
         with open(terminal_annotations_save_location, "w") as f:
             json.dump(data, f, indent=4)
 
-    print(f"----- Saving contour detections from {input_image_title} -----")
+    terminal_save_location = os.path.join(PP_TRAINING_MASKS_DIR, reference_model, model_mode, "masks")
+    masklog_file = os.path.join(PP_TRAINING_MASKS_DIR, reference_model, model_mode, "masklog.txt")
+
+    if not os.path.exists(terminal_save_location):
+        os.makedirs(terminal_save_location)
+
+    with open(masklog_file, "a") as mf:
+        print(f"----- Saving contour detections from {input_image_title} -----", file=mf)
+        print(f"----- Saving contour detections from {input_image_title} -----")
+
     for flake in flakes:
         mask = flake.mask.astype(np.uint8)
 
@@ -63,12 +84,6 @@ def save_contours_only(
             cv2.RETR_EXTERNAL,
             cv2.CHAIN_APPROX_SIMPLE
         )
-
-        terminal_save_location = os.path.join(PP_TRAINING_MASKS_DIR, reference_model, model_mode, "masks")
-
-
-        if not os.path.exists(terminal_save_location):
-            os.makedirs(terminal_save_location)
 
         for contour in contours:
             contour_slate = contour_image.copy()
@@ -88,7 +103,9 @@ def save_contours_only(
             cv2.imwrite(os.path.join(terminal_save_location, hash_string + ".png"), contour_slate)
             add_entry(hash_string)
             
-            print(f"Saved opaque contour to {hash_string + ".png"}")
+            with open(masklog_file, "a") as mf:
+                print(f"Saved opaque contour to {hash_string + ".png"}", file=mf)
+                print(f"Saved opaque contour to {hash_string + ".png"}")
 
 def display_results(
     image: np.ndarray,
@@ -180,8 +197,11 @@ class FlakeDetector:
         return result
     
 
-def evaluate_contours_for_directory(reference_model=PP_REFERENCE_MODEL, model_mode="train"):
+def evaluate_contours_for_directory(reference_model=PP_REFERENCE_MODEL, model_mode="train", size_threshold=1000):
     input_image_directory = filedialog.askdirectory(title="Select images directory to get contours from", 
+                                                    initialdir=r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training")
+    
+    class_dir = filedialog.askdirectory(title="Select a classifier to perform post processing on", 
                                                     initialdir=r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training")
     extensions = [".png", ".jpg"]
     for image_path in Path(input_image_directory).iterdir():
@@ -198,15 +218,33 @@ def evaluate_contours_for_directory(reference_model=PP_REFERENCE_MODEL, model_mo
 
         # variable classifier
         seg_dir = None
-        class_dir = r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training\trained_models\classifiers\thin_hBN_55_images_classifier"
+        # class_dir = r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training\trained_models\classifiers\thin_hBN_55_images_classifier"
         post_dir = None
-        f = FlakeDetector(seg_dir, class_dir, post_dir)
+        f = FlakeDetector(seg_dir, class_dir, post_dir, size_threshold=size_threshold)
 
         flakes = f.predictor.predict(image)
         save_contours_only(image, flakes, reference_model, image_path, model_mode)
 
         # # Detect flakes
         # contains = f.scan_image_for_flakes(image, display_success_option=True)
+
+def print_log():
+    log_file = filedialog.askopenfilename(title="Select a log file to print to terminal", 
+                                        initialdir=r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training",
+                                        filetypes=[("Text files", "*.txt")])
+    with open(log_file, "r") as f:
+        count = 0
+
+        for line in f:
+            print(line, end="")
+            count += 1
+
+            if count % 20 == 0:
+                input("\nPress Enter to continue...")
+
+        if count % 20 != 0:
+            input("\nEnd of file. Press Enter to exit...")
+
         
 ## Some utilities for flake detection data saving ##
 def save_detection_data(
@@ -265,6 +303,29 @@ def load_detection_data(
 
     return A, B
 
+def show_detections(plot_title=None):
+    start_folder = os.path.join(PARENT_DIR, "flakeDetections")
+    logger.info("Load a previous run or the current run of saved detections.")
+    root = tk.Tk()
+    root.withdraw()
+    root.update()
+    root.attributes('-topmost', True)
+
+    file_path = filedialog.askopenfilename(
+        initialdir=start_folder,
+        title="Select a flake detection data text file for displaying a grid view",
+        filetypes=[("Text files", "*.txt")]
+    )
+
+    if file_path in ("", None):
+        logger.info("No detection data selected. Skipping display.")
+        return
+
+    flake_points, chip_dims = load_detection_data(file_path)
+
+    for cIdx, (fp, (cw, ch)) in enumerate(zip(flake_points, chip_dims)):
+        plot_detected_flakes(fp, cw, ch, chipIdx=cIdx, plot_title=plot_title)
+
 # example usage for testing on samples
 if __name__ == "__main__":
     seg_dir = r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training\trained_models\segmentation\baseline_thinHbn_segmenter"
@@ -272,10 +333,12 @@ if __name__ == "__main__":
     seg_dir = ""
     # class_dir = r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training\trained_models\classifiers\thin_hBN_150ms_classifier"
     class_dir = r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training\trained_models\classifiers\thin_hBN_55_images_classifier"
+    # class_dir = r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training\trained_models\classifiers\100x_classifier_51_images_400ms"
     # class_dir = ""
     post_dir = r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training\trained_models\postprocessing\classifier_only_with_55_images_400ms"
+    # post_dir = r"C:\Users\2DFab\Documents\Software\autoflakedet\model_training\trained_models\postprocessing\classifier_only_100x_51_images_400ms"
     # post_dir = None
-    f = FlakeDetector(seg_dir, class_dir, post_dir)
+    f = FlakeDetector(seg_dir, class_dir, post_dir, size_threshold=1000)
     image_to_examine = "some_image"
     print("Keep selecting images for flake detection. Select cancel when finished")
     while image_to_examine:

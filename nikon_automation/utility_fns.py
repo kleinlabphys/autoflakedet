@@ -21,12 +21,13 @@ def plot_detected_flakes(points,
                    show_grid=True,
                    point_size=50,
                    color="blue",
-                   max_figure_size=8):
+                   max_figure_size=8,
+                   plot_title=None):
     """
     Plot (x, y) points inside a rectangle.
     """
 
-    title = f"Potential Flake Locations on Chip {chipIdx}"
+    title = plot_title if plot_title else f"Potential Flake Locations on Chip {chipIdx}"
 
     # Scale figure dimensions proportionally
     aspect_ratio = width / height
